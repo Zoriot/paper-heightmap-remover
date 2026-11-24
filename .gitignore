@@ -1,0 +1,13 @@
+.gradle/
+build/
+out/
+.idea/
+!gradle/
+!gradle/wrapper/
+*.iml
+*.class
+*.jar
+backups/
+.heightmap-remover-backups/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
