@@ -135,9 +135,9 @@ public final class Main {
     private static void printSummary(RegionProcessor.Summary summary) {
         double seconds = Math.max(0.001, summary.elapsed().toNanos() / 1_000_000_000.0);
         LOGGER.info(() -> String.format(Locale.ROOT,
-                "Complete: regions=%d chunks=%d changed=%d unchanged=%d failed=%d heightmaps=%d speed=%.1f chunks/s elapsed=%s bytes=%d -> %d",
+                "Complete: regions=%d chunks=%d changed=%d unchanged=%d repaired=%d failed=%d heightmaps=%d speed=%.1f chunks/s elapsed=%s bytes=%d -> %d",
                 summary.regions(), summary.chunks(), summary.changed(), summary.unchanged(),
-                summary.failed(), summary.heightmaps(), summary.chunks() / seconds,
+                summary.repaired(), summary.failed(), summary.heightmaps(), summary.chunks() / seconds,
                 formatDuration(summary.elapsed()), summary.bytesBefore(), summary.bytesAfter()));
     }
 

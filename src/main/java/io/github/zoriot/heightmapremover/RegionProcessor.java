@@ -13,7 +13,7 @@ import java.util.zip.*;
 
 final class RegionProcessor {
     record Options(boolean apply, boolean backup, Path backupRoot) {}
-    record Summary(long regions, long chunks, long changed, long unchanged, long failed,
+    record Summary(long regions, long chunks, long changed, long unchanged, long repaired, long failed,
                    long heightmaps, long bytesBefore, long bytesAfter, Duration elapsed) {}
 
     private static final int SECTOR = 4096;
@@ -23,7 +23,7 @@ final class RegionProcessor {
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private Instant started;
     private long lastStatus;
-    private long regions, chunks, changed, unchanged, failed, heightmaps, bytesBefore, bytesAfter;
+    private long regions, chunks, changed, unchanged, repaired, failed, heightmaps, bytesBefore, bytesAfter;
 
     RegionProcessor(Options options) {
         this.options = options;
@@ -46,7 +46,7 @@ final class RegionProcessor {
                 LOGGER.warning("Region failed and was left unchanged: " + region + ": " + e.getMessage());
             }
         }
-        return new Summary(regions, chunks, changed, unchanged, failed, heightmaps,
+        return new Summary(regions, chunks, changed, unchanged, repaired, failed, heightmaps,
                 bytesBefore, bytesAfter, Duration.between(started, Instant.now()));
     }
 
@@ -61,8 +61,8 @@ final class RegionProcessor {
         regions++;
         bytesBefore += source.length;
         List<Entry> entries = new ArrayList<>(1024);
+        List<Integer> repairSlots = new ArrayList<>();
         boolean anyChanged = false;
-        boolean unsafeRegion = false;
         int present = 0;
         ByteBuffer header = ByteBuffer.wrap(source).order(ByteOrder.BIG_ENDIAN);
         for (int slot = 0; slot < 1024; slot++) {
@@ -78,26 +78,34 @@ final class RegionProcessor {
             chunks++;
             SlotResult result = processSlot(source, path, slot, offset, sectors, timestamp);
             entries.add(result.entry());
-            unsafeRegion |= result.unsafe();
+            if (result.unsafe()) repairSlots.add(slot);
             anyChanged |= result.changed();
             printStatus(path);
         }
-        if (unsafeRegion) {
-            LOGGER.warning("Leaving region unchanged because at least one invalid slot cannot be safely relocated: " + path);
+        if (!repairSlots.isEmpty()) {
+            repaired += repairSlots.size();
+            LOGGER.warning("Repairing " + repairSlots.size() + " unsafe chunk slot(s) without repacking: " + path);
+        }
+        if (!options.apply()) {
             bytesAfter += source.length;
             return;
         }
-        if (!anyChanged || !options.apply()) {
+        if (!anyChanged && repairSlots.isEmpty()) {
             bytesAfter += source.length;
             return;
         }
-        byte[] replacement = buildRegion(entries, source);
-        verifyStructure(replacement, present);
+        byte[] replacement = anyChanged
+                ? buildRegion(entries, source)
+                : repairRegionSource(source, repairSlots);
+        if (!repairSlots.isEmpty() && anyChanged) {
+            replacement = repairRegionSource(replacement, repairSlots);
+        }
+        verifyStructure(replacement, present - repairSlots.size());
         Path temp = Files.createTempFile(path.getParent(), ".heightmap-remover-", ".tmp");
         Path backup = null;
         try {
             Files.write(temp, replacement, StandardOpenOption.TRUNCATE_EXISTING);
-            verifyStructure(Files.readAllBytes(temp), present);
+            verifyStructure(Files.readAllBytes(temp), present - repairSlots.size());
             if (options.backup()) {
                 backup = backupPath(path, worldRoot);
                 Files.createDirectories(backup.getParent());
@@ -159,7 +167,18 @@ final class RegionProcessor {
         LOGGER.warning("Invalid chunk slot " + slot + " has unsafe sector bounds "
                 + "(offset=" + offset + ", sectors=" + sectors + ", start=" + start
                 + ", end=" + end + ", fileSize=" + source.length + ") in " + path);
+        LOGGER.info("Clearing unsafe chunk slot " + slot + " so Minecraft can regenerate it: " + path);
         return new SlotResult(null, true, false);
+    }
+
+    static byte[] repairRegionSource(byte[] source, List<Integer> repairSlots) {
+        byte[] repaired = Arrays.copyOf(source, source.length);
+        ByteBuffer header = ByteBuffer.wrap(repaired).order(ByteOrder.BIG_ENDIAN);
+        for (int slot : repairSlots) {
+            header.putInt(slot * 4, 0);
+            header.putInt(SECTOR + slot * 4, 0);
+        }
+        return repaired;
     }
 
     private Path backupPath(Path region, Path worldRoot) {

@@ -36,8 +36,9 @@ exits or Pterodactyl restarts the container.
 Each chunk is validated independently. Invalid or truncated chunks are warned
 about and preserved byte-for-byte. Processing failures fall back to the
 original chunk payload. Changed regions are written to a temporary file,
-verified, and atomically replaced. `--backup` stores originals in a timestamped
-`.heightmap-remover-backups` directory with a manifest.
+verified, and atomically replaced. Pass `--backup` to save originals in a
+timestamped `.heightmap-remover-backups` directory with a manifest. Unsafe chunk
+slots are cleared in the location table so Minecraft can regenerate those chunks.
 
 ## Build
 
